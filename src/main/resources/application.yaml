@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: sol-mcp
+  ai:
+    mcp:
+      server:
+        name: solana-mcp-server
+        version: 1.0.0
+        type: SYNC
+        sse-message-endpoint: /mcp/messages
+
+# Solana Configuration
+solana:
+  rpc:
+    url: https://api.mainnet-beta.solana.com
+    # For devnet testing, use: https://api.devnet.solana.com
+
+server:
+  port: 8090

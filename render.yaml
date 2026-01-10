@@ -1,0 +1,18 @@
+# Render.com Configuration
+# Connect your GitHub repo and Render will auto-deploy
+
+services:
+  - type: web
+    name: solana-mcp-server
+    env: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: SOLANA_RPC_URL
+        value: https://api.mainnet-beta.solana.com
+      - key: JAVA_OPTS
+        value: -Xmx512m -Xms256m
