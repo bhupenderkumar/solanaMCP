@@ -1,9 +1,12 @@
 package com.solana.mcp.tools;
 
+import com.solana.mcp.service.LocalValidatorService;
 import com.solana.mcp.service.PriceService;
 import com.solana.mcp.service.SolanaService;
+import com.solana.mcp.service.TokenCreationService;
 import com.solana.mcp.service.TokenService;
 import com.solana.mcp.service.TransactionService;
+import com.solana.mcp.service.WalletGeneratorService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.tool.annotation.Tool;
@@ -24,14 +27,36 @@ public class SolanaMcpTools {
     private final SolanaService solanaService;
     private final PriceService priceService;
     private final TokenService tokenService;
+    private final TokenCreationService tokenCreationService;
     private final TransactionService transactionService;
+    private final WalletGeneratorService walletGeneratorService;
+    private final LocalValidatorService localValidatorService;
 
     public SolanaMcpTools(SolanaService solanaService, PriceService priceService,
-                          TokenService tokenService, TransactionService transactionService) {
+                          TokenService tokenService, TokenCreationService tokenCreationService,
+                          TransactionService transactionService,
+                          WalletGeneratorService walletGeneratorService,
+                          LocalValidatorService localValidatorService) {
         this.solanaService = solanaService;
         this.priceService = priceService;
         this.tokenService = tokenService;
+        this.tokenCreationService = tokenCreationService;
         this.transactionService = transactionService;
+        this.walletGeneratorService = walletGeneratorService;
+        this.localValidatorService = localValidatorService;
+    }
+
+    // ==================== WALLET GENERATION TOOLS ====================
+
+    @Tool(name = "create_solana_wallet", description = "Create a new Solana wallet address with a secret recovery phrase (mnemonic). Returns the public address and the 12 or 24-word recovery phrase that can be used to import the wallet into Phantom, Solflare, or Backpack. WARNING: The recovery phrase must be stored securely - anyone with it can access the funds!")
+    public String createSolanaWallet(
+            @ToolParam(description = "Number of words in the recovery phrase: 12 (standard) or 24 (extra security). Default is 12.")
+            Integer wordCount) {
+        int words = (wordCount != null && wordCount == 24) ? 24 : 12;
+        logger.info("🔧 Tool called: create_solana_wallet with {} words", words);
+        String result = walletGeneratorService.generateWallet(words);
+        logger.info("✅ New Solana wallet created");
+        return result;
     }
 
     // ==================== WALLET & ACCOUNT TOOLS ====================
@@ -293,6 +318,124 @@ public class SolanaMcpTools {
         logger.info("🔧 Tool called: get_airdrop_info for wallet: {}", walletAddress);
         String result = transactionService.generateAirdropInfo(walletAddress);
         logger.info("✅ Airdrop info generated for wallet: {}", walletAddress);
+        return result;
+    }
+
+    @Tool(name = "request_devnet_airdrop", description = "Request free SOL on Solana devnet for testing. This actually sends SOL to your wallet (max 2 SOL per request). Only works on devnet, not mainnet.")
+    public String requestDevnetAirdrop(
+            @ToolParam(description = "The Solana wallet address to receive the airdrop")
+            String walletAddress,
+            @ToolParam(description = "Amount of SOL to request (max 2 SOL per request)")
+            Double amount) {
+        double solAmount = (amount != null && amount > 0) ? Math.min(amount, 2.0) : 1.0;
+        logger.info("🔧 Tool called: request_devnet_airdrop for wallet: {}, amount: {} SOL", walletAddress, solAmount);
+        String result = solanaService.requestAirdrop(walletAddress, solAmount);
+        logger.info("✅ Airdrop request completed for wallet: {}", walletAddress);
+        return result;
+    }
+
+    // ==================== TOKEN/MEME COIN CREATION TOOLS ====================
+
+    @Tool(name = "create_meme_coin", description = "Get complete guide and CLI commands to create a meme coin (SPL token) on Solana. Returns step-by-step instructions for token creation, metadata setup, and minting. Supports both CLI and no-code platforms like pump.fun.")
+    public String createMemeCoin(
+            @ToolParam(description = "Name of your token (e.g., 'Doge Wif Hat')")
+            String tokenName,
+            @ToolParam(description = "Token symbol/ticker (e.g., 'WIF', 'BONK')")
+            String tokenSymbol,
+            @ToolParam(description = "Description of your token")
+            String description,
+            @ToolParam(description = "Total supply of tokens (e.g., 1000000000 for 1 billion)")
+            Double totalSupply,
+            @ToolParam(description = "Number of decimal places (6-9 recommended, 6 is standard)")
+            Integer decimals,
+            @ToolParam(description = "URL to token logo image (400x400 PNG recommended)")
+            String imageUrl,
+            @ToolParam(description = "Your wallet address that will be the creator/owner")
+            String creatorWallet,
+            @ToolParam(description = "Whether to revoke mint authority (recommended for trust - makes supply fixed)")
+            Boolean revokeMintAuthority) {
+        
+        logger.info("🔧 Tool called: create_meme_coin for token: {} ({})", tokenName, tokenSymbol);
+        
+        int dec = (decimals != null && decimals >= 0 && decimals <= 9) ? decimals : 6;
+        BigDecimal supply = (totalSupply != null && totalSupply > 0) ? BigDecimal.valueOf(totalSupply) : BigDecimal.valueOf(1_000_000_000);
+        boolean revoke = revokeMintAuthority != null ? revokeMintAuthority : true;
+        
+        String result = tokenCreationService.generateMemeCoinCreationGuide(
+                tokenName, tokenSymbol, description, supply, dec, imageUrl, creatorWallet, revoke);
+        
+        logger.info("✅ Meme coin creation guide generated for: {}", tokenSymbol);
+        return result;
+    }
+
+    @Tool(name = "get_token_creation_info", description = "Get information about creating tokens on Solana including costs, requirements, and platform comparisons.")
+    public String getTokenCreationInfo() {
+        logger.info("🔧 Tool called: get_token_creation_info");
+        String result = tokenCreationService.getTokenCreationInfo();
+        logger.info("✅ Token creation info retrieved");
+        return result;
+    }
+
+    @Tool(name = "create_liquidity_pool_guide", description = "Get guide for creating a liquidity pool on Raydium or other Solana DEXs for your token.")
+    public String createLiquidityPoolGuide(
+            @ToolParam(description = "Your token's mint address")
+            String tokenMint,
+            @ToolParam(description = "Amount of your tokens to add to pool")
+            String tokenAmount,
+            @ToolParam(description = "Amount of SOL to pair with (e.g., '1' for 1 SOL)")
+            String solAmount) {
+        logger.info("🔧 Tool called: create_liquidity_pool_guide for token: {}", tokenMint);
+        String result = tokenCreationService.generateLiquidityPoolGuide(tokenMint, tokenAmount, solAmount);
+        logger.info("✅ Liquidity pool guide generated");
+        return result;
+    }
+
+    // ==================== LOCAL VALIDATOR & NETWORK TOOLS ====================
+
+    @Tool(name = "get_local_validator_guide", description = "Get complete guide for setting up and running a local Solana validator (solana-test-validator) for development and testing. Includes installation, commands, and best practices.")
+    public String getLocalValidatorGuide() {
+        logger.info("🔧 Tool called: get_local_validator_guide");
+        String result = localValidatorService.getLocalValidatorSetupGuide();
+        logger.info("✅ Local validator guide retrieved");
+        return result;
+    }
+
+    @Tool(name = "check_local_validator", description = "Check if a local Solana validator is running at localhost:8899. Returns status and connection info.")
+    public String checkLocalValidator() {
+        logger.info("🔧 Tool called: check_local_validator");
+        String result = localValidatorService.checkLocalValidatorStatus();
+        logger.info("✅ Local validator status checked");
+        return result;
+    }
+
+    @Tool(name = "switch_network", description = "Switch between Solana networks: local (localhost validator), devnet (test network), or mainnet (production). All subsequent operations will use the selected network.")
+    public String switchNetwork(
+            @ToolParam(description = "Network to switch to: 'local' (localhost:8899), 'devnet', or 'mainnet'")
+            String network) {
+        logger.info("🔧 Tool called: switch_network to: {}", network);
+        String result = localValidatorService.switchNetwork(network);
+        logger.info("✅ Network switch attempted: {}", network);
+        return result;
+    }
+
+    @Tool(name = "get_current_network", description = "Get information about the currently active Solana network (local, devnet, or mainnet).")
+    public String getCurrentNetwork() {
+        logger.info("🔧 Tool called: get_current_network");
+        String result = localValidatorService.getCurrentNetworkInfo();
+        logger.info("✅ Current network info retrieved");
+        return result;
+    }
+
+    @Tool(name = "get_clone_accounts_command", description = "Generate command to clone accounts from devnet/mainnet to your local validator. Useful for testing with real account data.")
+    public String getCloneAccountsCommand(
+            @ToolParam(description = "Comma-separated list of account addresses to clone from devnet")
+            String accounts,
+            @ToolParam(description = "Whether to also include Token and Metaplex programs (recommended for token operations)")
+            Boolean includePrograms) {
+        logger.info("🔧 Tool called: get_clone_accounts_command");
+        boolean programs = includePrograms != null ? includePrograms : true;
+        String result = localValidatorService.getCloneAccountsCommand(accounts, programs);
+        logger.info("✅ Clone command generated");
         return result;
     }
 }

@@ -25,6 +25,14 @@ public class SolanaService {
 
     private static final Logger logger = LoggerFactory.getLogger(SolanaService.class);
     private static final BigDecimal LAMPORTS_PER_SOL = new BigDecimal("1000000000");
+    private static final String DEVNET_RPC_URL = "https://api.devnet.solana.com";
+    
+    // Multiple RPC endpoints for airdrop fallback
+    private static final String[] DEVNET_RPC_ENDPOINTS = {
+        "https://api.devnet.solana.com",
+        "https://devnet.helius-rpc.com/?api-key=15319bf4-5b40-4958-ac8d-6313aa55eb92",  // Free tier public key
+        "https://rpc.ankr.com/solana_devnet"
+    };
 
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
@@ -213,6 +221,108 @@ public class SolanaService {
             logger.error("Failed to get network status", e);
             return "Error fetching network status: " + e.getMessage();
         }
+    }
+
+    /**
+     * Request an airdrop of SOL on devnet for testing purposes.
+     * Uses multiple RPC endpoints with fallback for better reliability.
+     *
+     * @param walletAddress The Solana wallet address to receive the airdrop
+     * @param amount Amount of SOL to request (max 2 SOL per request on devnet)
+     * @return Airdrop result as a formatted string
+     */
+    public String requestAirdrop(String walletAddress, double amount) {
+        // Validate amount (devnet typically allows max 2 SOL per request)
+        if (amount <= 0 || amount > 2) {
+            return "Error: Amount must be between 0 and 2 SOL. Devnet allows max 2 SOL per airdrop request.";
+        }
+
+        // Convert SOL to lamports
+        long lamports = (long) (amount * 1_000_000_000L);
+        Map<String, Object> request = createRpcRequest("requestAirdrop", List.of(walletAddress, lamports));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        
+        String lastError = null;
+        String usedEndpoint = null;
+
+        // Try each endpoint until one succeeds
+        for (String endpoint : DEVNET_RPC_ENDPOINTS) {
+            try {
+                logger.info("Trying airdrop via endpoint: {}", endpoint);
+                
+                String requestBody = objectMapper.writeValueAsString(request);
+                HttpEntity<String> entity = new HttpEntity<>(requestBody, headers);
+
+                String responseBody = restTemplate.postForObject(endpoint, entity, String.class);
+                JsonNode response = objectMapper.readTree(responseBody);
+
+                if (response.has("error")) {
+                    lastError = response.get("error").get("message").asText();
+                    logger.warn("Airdrop failed on {}: {}", endpoint, lastError);
+                    continue; // Try next endpoint
+                }
+
+                String signature = response.get("result").asText();
+                usedEndpoint = endpoint;
+                
+                return String.format("""
+                        ✅ Airdrop Successful!
+                        ═══════════════════════════════════════════════════════
+                        Wallet: %s
+                        Amount: %s SOL
+                        Network: Devnet
+                        Provider: %s
+                        
+                        📝 Transaction Signature:
+                        %s
+                        
+                        🔗 View on Explorer:
+                        https://explorer.solana.com/tx/%s?cluster=devnet
+                        
+                        ⏳ Note: It may take a few seconds for the balance to update.
+                        """, walletAddress, amount, getProviderName(usedEndpoint), signature, signature);
+
+            } catch (org.springframework.web.client.HttpClientErrorException.TooManyRequests e) {
+                lastError = "Rate limited (429)";
+                logger.warn("Rate limited on endpoint: {}", endpoint);
+                // Continue to try next endpoint
+            } catch (Exception e) {
+                lastError = e.getMessage();
+                logger.warn("Airdrop failed on {}: {}", endpoint, e.getMessage());
+                // Continue to try next endpoint
+            }
+        }
+
+        // All endpoints failed
+        logger.error("All airdrop endpoints failed for wallet: {}", walletAddress);
+        return String.format("""
+                ⚠️ Airdrop Failed - All Providers Rate Limited
+                ═══════════════════════════════════════════════════════
+                Wallet: %s
+                Requested: %s SOL
+                Last Error: %s
+                
+                All devnet faucet providers are currently rate-limited.
+                
+                💡 Alternative options:
+                1. Web Faucet: https://faucet.solana.com
+                2. SolFaucet: https://solfaucet.com  
+                3. QuickNode Faucet: https://faucet.quicknode.com/solana/devnet
+                4. Wait 5-10 minutes and try again
+                5. Use a different wallet address
+                """, walletAddress, amount, lastError);
+    }
+
+    /**
+     * Get a friendly name for the RPC provider.
+     */
+    private String getProviderName(String endpoint) {
+        if (endpoint.contains("helius")) return "Helius";
+        if (endpoint.contains("ankr")) return "Ankr";
+        if (endpoint.contains("api.devnet.solana.com")) return "Solana Official";
+        return "Unknown";
     }
 
     private Map<String, Object> createRpcRequest(String method, List<?> params) {

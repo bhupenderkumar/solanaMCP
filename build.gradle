@@ -32,6 +32,9 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-web'
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	implementation 'org.springframework.ai:spring-ai-starter-mcp-server-webmvc'
+	// Solana wallet generation (BIP39 mnemonic + Ed25519)
+	implementation 'org.bitcoinj:bitcoinj-core:0.16.3'
+	implementation 'net.i2p.crypto:eddsa:0.3.0'
 	compileOnly 'org.projectlombok:lombok'
 	developmentOnly 'org.springframework.boot:spring-boot-devtools'
 	annotationProcessor 'org.projectlombok:lombok'
